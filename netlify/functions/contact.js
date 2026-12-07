@@ -94,6 +94,11 @@ exports.handler = async (event) => {
     if (topic)          forwarded.set("topic", topic);
     forwarded.set("message", message);
     forwarded.set("came_from", cameFrom);
+    // Structured first touch, kept as separate fields so the CRM record carries
+    // source, landing page, referrer, UTMs and click id. Blank means unknown.
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer"]) {
+        if (val(k)) forwarded.set(k, val(k).slice(0, 300));
+    }
 
     try {
         const clientIp = event.headers["x-nf-client-connection-ip"]
@@ -126,6 +131,27 @@ exports.handler = async (event) => {
             headers: { "Content-Type": "text/plain; charset=utf-8" },
             body: "Could not reach the form endpoint.",
         };
+    }
+
+    // Optional CRM handoff. GHL_LEAD_WEBHOOK_URL is the inbound webhook of the
+    // existing Launch Forte GHL workflow (owner #506). When it is not set this
+    // does nothing, and a failure here never affects the visitor.
+    const ghlUrl = process.env.GHL_LEAD_WEBHOOK_URL;
+    if (ghlUrl) {
+        try {
+            await fetch(ghlUrl, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    name, email, phone: val("phone"), company, topic, message,
+                    form: "contact",
+                    came_from: cameFrom,
+                    utm_source: val("utm_source"), utm_medium: val("utm_medium"),
+                    utm_campaign: val("utm_campaign"), utm_term: val("utm_term"),
+                    gclid: val("gclid"), landing_page: val("landing"), referrer: val("referrer"),
+                }),
+            });
+        } catch (err) { console.error("contact: GHL handoff failed", err && err.message); }
     }
 
     // Success. Redirect the visitor to a thank-you view. Matches the

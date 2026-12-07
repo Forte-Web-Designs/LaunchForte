@@ -20,7 +20,7 @@
  */
 
 const LEAD_FORMS = { "contact": "Contact page", "quick-contact": "Homepage quote form" };
-const SKIP = new Set(["form-name", "subject", "bot-field", "qc-bot", "came_from", "ip", "user_agent", "referrer"]);
+const SKIP = new Set(["form-name", "subject", "bot-field", "qc-bot", "came_from", "ip", "user_agent", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing"]);
 const ORDER = ["name", "email", "company", "phone", "topic", "message"];
 const LABELS = { name: "Name", email: "Email", company: "Company", phone: "Phone", topic: "Looking for", message: "Message", website: "Website" };
 
