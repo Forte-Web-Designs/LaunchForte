@@ -143,6 +143,34 @@ def main(argv=None):
     half = total // 2 if total % 2 == 0 else total / 2
     half_txt = "$" + (f"{half:,}" if total % 2 == 0 else f"{half:,.2f}")
 
+    # Owner approved adjustment (card XHcOS9wu, Seth Dec 15 2026). The gateway adds spec.adjustment from the adjusted ledger row; it is
+    # never typed by a session. The generator re-checks it against its own arithmetic and refuses anything that does not add up.
+    adjustment = None
+    calculated_total = total
+    if spec.get("adjustment") is not None:
+        ad = spec["adjustment"]
+        need = ("adjusted_ledger_id", "original_ledger_id", "calculated_ledger_id", "calculated_cents", "adjustment_cents", "final_cents", "approval_ref", "honored_ref", "label")
+        if not isinstance(ad, dict) or any(k not in ad for k in need):
+            refuse("spec.adjustment is incomplete: it needs %s." % ", ".join(need))
+        if ad["calculated_cents"] != total * 100:
+            refuse("the adjustment was approved against a calculated total of %s but this spec computes %s." % (ad["calculated_cents"], total * 100))
+        if not isinstance(ad["adjustment_cents"], int) or ad["adjustment_cents"] >= 0 or ad["adjustment_cents"] % 100:
+            refuse("an owner adjustment lowers the price by a whole dollar amount.")
+        if ad["calculated_cents"] + ad["adjustment_cents"] != ad["final_cents"] or ad["final_cents"] <= 0:
+            refuse("the adjustment does not add up to the final price.")
+        if not re.match(r"^account_thesis_event#\d+$", str(ad["approval_ref"])):
+            refuse("an owner adjustment must carry the approval event (account_thesis_event#<id>).")
+        if str(ad["label"]).strip() != "Adjustment":
+            refuse("the adjustment line reads Adjustment.")
+        adjustment = {"cents": ad["adjustment_cents"], "label": "Adjustment", "adjusted_ledger_id": ad["adjusted_ledger_id"], "original_ledger_id": ad["original_ledger_id"],
+                      "calculated_ledger_id": ad["calculated_ledger_id"], "approval_ref": ad["approval_ref"], "honored_ref": ad["honored_ref"]}
+        total = ad["final_cents"] // 100
+        if ad["final_cents"] % 100:
+            refuse("the final price is not a whole dollar amount.")
+        half = total // 2 if total % 2 == 0 else total / 2
+        half_txt = "$" + (f"{half:,}" if total % 2 == 0 else f"{half:,.2f}")
+    g.ADJUSTMENT = adjustment
+
     buyer = spec.get("buyer", {})
     if "scope_approved" not in buyer:
         refuse("buyer.scope_approved is missing. Unknown scope approval fails closed: no priced proposal is produced.")
@@ -234,6 +262,11 @@ def main(argv=None):
     if buyer.get("scope_approved") is not True:
         flags.append("DRAFT: scope is not approved, so the plan is omitted and this is not a final quote")
     report["unverified_defaults_and_flags"] = flags
+    if adjustment:
+        report["adjustment"] = {"calculated_total": calculated_total, "adjustment": adjustment["cents"] // 100, "final": total, "approval_ref": adjustment["approval_ref"], "honored_ref": adjustment["honored_ref"],
+                                "calculated_ledger_id": adjustment["calculated_ledger_id"], "original_ledger_id": adjustment["original_ledger_id"], "adjusted_ledger_id": adjustment["adjusted_ledger_id"]}
+        if "account_thesis_event" in full_text or "LDG-" in full_text:
+            flags.append("an approval or ledger reference reached client copy")
     report["systems"] = {"distinct_client_systems": n_sys, "extra_systems_charged": extra_n}
     report["testimonial_source"] = (spec.get("testimonial") or {}).get("source_ref")
     # Seth Nov 22 2026 hard rule: the page screenshots in the Technology Partner section, with where they came from.
