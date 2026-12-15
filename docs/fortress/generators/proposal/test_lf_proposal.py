@@ -198,5 +198,38 @@ class T3(unittest.TestCase):
         rep = json.load(open([os.path.join(out, f) for f in os.listdir(out) if f.startswith("qa_report")][0]))
         self.assertFalse(rep["plan_offered"]); self.assertTrue(any("DRAFT" in x for x in rep["unverified_defaults_and_flags"]))
 
+    # Card XHcOS9wu: owner approved adjustment. The gateway adds spec.adjustment from the adjusted ledger row.
+    def adj(self, **over):
+        a = {"adjusted_ledger_id": "LDG-bbbbbbbbbbbbbbbb", "original_ledger_id": "LDG-aaaaaaaaaaaaaaaa", "calculated_ledger_id": "LDG-aaaaaaaaaaaaaaaa", "calculated_cents": 350000,
+             "adjustment_cents": -150000, "final_cents": 200000, "approval_ref": "account_thesis_event#13699", "honored_ref": "account_thesis_event#13672", "label": "Adjustment"}
+        a.update(over); return a
+
+    def test_adjusted_proposal_renders_final_price_with_one_adjustment_line_and_worksheet(self):
+        s = copy.deepcopy(SPEC); s["adjustment"] = self.adj()
+        c, o, out = self.go(s)
+        self.assertIn(c, (0, 3), o)
+        rep = json.load(open([os.path.join(out, f) for f in os.listdir(out) if f.startswith("qa_report")][0]))
+        self.assertEqual(rep["investment"], 2000); self.assertEqual(rep["milestones"], [1000, 1000])
+        self.assertEqual(rep["adjustment"]["calculated_total"], 3500); self.assertEqual(rep["adjustment"]["final"], 2000)
+        self.assertEqual(rep["price_problems"], []); self.assertEqual(rep["word_check"]["hard_hits"], [])
+        ws = open([os.path.join(out, f) for f in os.listdir(out) if f.startswith("worksheet")][0]).read()
+        for needle in ("LDG-aaaaaaaaaaaaaaaa", "LDG-bbbbbbbbbbbbbbbb", "account_thesis_event#13699", "CALCULATED TOTAL $3,500", "FINAL PRICE $2,000"):
+            self.assertIn(needle, ws)
+        txt = subprocess.run(["pdftotext", "-layout", os.path.join(out, rep["pdf"]), "-"], capture_output=True, text=True).stdout
+        self.assertEqual(txt.count("Adjustment"), 1); self.assertNotIn("LDG-", txt); self.assertNotIn("account_thesis_event", txt)
+
+    def test_adjustment_that_does_not_match_the_computed_scope_is_refused(self):
+        s = copy.deepcopy(SPEC); s["adjustment"] = self.adj(calculated_cents=360000, final_cents=210000)
+        c, o, out = self.go(s); self.assertEqual(c, 2); self.assertIn("computes", o)
+
+    def test_adjustment_without_approval_event_is_refused(self):
+        s = copy.deepcopy(SPEC); s["adjustment"] = self.adj(approval_ref="")
+        c, o, out = self.go(s); self.assertEqual(c, 2); self.assertIn("approval event", o)
+
+    def test_adjustment_that_raises_the_price_is_refused(self):
+        s = copy.deepcopy(SPEC); s["adjustment"] = self.adj(adjustment_cents=50000, final_cents=400000)
+        c, o, out = self.go(s); self.assertEqual(c, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

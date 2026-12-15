@@ -45,6 +45,7 @@ OUT_WORKSHEET = "worksheet.txt"
 CHOICE_RESULT = None
 UPWORK = True
 # --- v13 (Pricing Standard v2.6, section 11): controlled experiment, OFF by default ---
+ADJUSTMENT = None       # card XHcOS9wu: owner approved adjustment set by lf_proposal.py from the gateway ledger row, never typed in a spec: {"cents": -195000, "label": "Adjustment", ...}. None = unadjusted, output identical to before.
 SHOW_PARTNER = True    # direct prospects see the optional Technology Partner pages (the $500 plan, month to month). Off for Upwork contracts and active clients.
 PURCHASE_CHOICE = None  # None = fixed price only. Set to a purchase_choice.Quote to show Build & Own and Build & Partner.
 ACTIVE_CLIENT = False   # True: the Technology Partner plan line is required (every active client proposal)
@@ -218,6 +219,11 @@ def build_blocks(blocks):
             for label, _, _ in parts:
                 out.append('      <div class="bi">%s</div>' % label)
         out.append('    </div>')
+    if ADJUSTMENT:
+        # One plain adjustment line (card XHcOS9wu): a signed line under the outcome blocks, the label only, no ledger or approval wording.
+        out.append('    <div class="blk credit">')
+        out.append('      <div class="bh"><span class="num"></span><span class="name">%s</span><span class="bn">&minus;%s</span></div>' % (ADJUSTMENT["label"], money(-ADJUSTMENT["cents"] / 100)))
+        out.append('    </div>')
     return "\n".join(out)
 
 
@@ -230,6 +236,15 @@ def worksheet(blocks, fill):
         for label, kind, price in parts:
             lines.append("      %-9s %-24s %s   %s" % ("", kind, money(price), label))
         grand += block_total(parts)
+    if ADJUSTMENT:
+        # Internal only (card XHcOS9wu): both ledgers, the adjustment and the approval event.
+        a = ADJUSTMENT
+        lines += ["", "CALCULATED TOTAL %s   (ledger %s)" % (money(grand), a["calculated_ledger_id"]),
+                  "OWNER ADJUSTMENT %s   label \"%s\"" % ("-" + money(-a["cents"] / 100), a["label"]),
+                  "FINAL PRICE %s   (adjusted ledger %s, links original ledger %s)" % (money(grand + a["cents"] / 100), a["adjusted_ledger_id"], a["original_ledger_id"]),
+                  "APPROVAL %s   honored quote %s" % (a["approval_ref"], a["honored_ref"]),
+                  "MILESTONES %s and %s" % (fill["[SPLIT TO START]"], fill["[SPLIT ON DELIVERY]"])]
+        grand += a["cents"] / 100
     lines += ["", "TOTAL %s   status PROVISIONAL until reviewed" % money(grand)]
     return "\n".join(lines) + "\n"
 
@@ -241,7 +256,7 @@ def money_val(s):
 def check(blocks, fill):
     problems = []
     total = money_val(fill["[AMOUNT]"])
-    rows = sum(block_total(p) for _, _, p in blocks)
+    rows = sum(block_total(p) for _, _, p in blocks) + (ADJUSTMENT["cents"] / 100 if ADJUSTMENT else 0)
     if rows != total:
         problems.append("block prices add to %s, [AMOUNT] says %s" % (f"{rows:,.0f}", f"{total:,.0f}"))
     split = money_val(fill["[SPLIT TO START]"]) + money_val(fill["[SPLIT ON DELIVERY]"])
