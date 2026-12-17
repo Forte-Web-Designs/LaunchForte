@@ -25,6 +25,16 @@
     } catch (e) { return null; }
   }
   function write(v) { try { window.localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {} }
+  // GA4 client id from the first party _ga cookie ("GA1.1.123.456" -> "123.456"). Empty when consent or GA is absent.
+  function gaClientId() {
+    try {
+      var m = document.cookie.match(/(?:^|;\s*)_ga=([^;]+)/);
+      if (!m) return "";
+      var p = decodeURIComponent(m[1]).split(".");
+      return p.length >= 4 ? p[p.length - 2] + "." + p[p.length - 1] : "";
+    } catch (e) { return ""; }
+  }
+  window.lfGaClientId = gaClientId;
 
   var params;
   try { params = new URLSearchParams(window.location.search); } catch (e) { params = null; }
@@ -77,6 +87,8 @@
         var input = forms[f].querySelector('input[name="' + names[j] + '"]');
         if (input && !input.value) input.value = attr[names[j]] || "";
       }
+      var ga = forms[f].querySelector('input[name="ga_client_id"]');
+      if (ga && !ga.value) ga.value = gaClientId();
     }
   }
 
@@ -133,6 +145,23 @@
       if (window.sessionStorage.getItem(sentKey)) return; // one event per booking, even if the widget repeats the message
       window.sessionStorage.setItem(sentKey, "1");
     } catch (x) {}
+    // Card lgk0VSQh: hand the first touch to the server so it lands on the GHL contact itself.
+    if (ghlContactId) {
+      try {
+        var beacon = JSON.stringify({
+          kind: "booking", contact_id: ghlContactId,
+          booking_ref: String((d[1] && d[1].fingerprint) || ""), calendar: String((d[1] && d[1].calendarId) || "launchforte-call"),
+          embed: "iframe", page: window.location.pathname,
+          utm_source: attr.utm_source || "", utm_medium: attr.utm_medium || "", utm_campaign: attr.utm_campaign || "",
+          utm_term: attr.utm_term || "", gclid: attr.gclid || "", landing: attr.landing || "", referrer: attr.referrer || "",
+          ga_client_id: gaClientId()
+        });
+        var url = "/.netlify/functions/booking-source";
+        if (!(navigator.sendBeacon && navigator.sendBeacon(url, new Blob([beacon], { type: "application/json" })))) {
+          fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: beacon, keepalive: true }).catch(function () {});
+        }
+      } catch (x) {}
+    }
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({
       event: "ghl_booking_complete",
@@ -148,7 +177,32 @@
     });
   });
 
+  document.addEventListener("submit", function (e) {
+    var t = e && e.target;
+    if (!t || (t.id !== "contact-form" && t.id !== "qc-form")) return;
+    var ga = t.querySelector('input[name="ga_client_id"]');
+    if (ga && !ga.value) ga.value = gaClientId();
+  }, true);
+
+  // 3b. Embedded GHL booking iframes get the same utm_* on their src (best effort; GHL still records the
+  //     widget as Direct, so the booking-source beacon below is the source of truth for the CRM).
+  function tagBookingFrames() {
+    var frames = document.querySelectorAll('iframe[src*="leadconnectorhq.com/widget/bookings"]');
+    for (var j = 0; j < frames.length; j++) {
+      try {
+        var u = new URL(frames[j].getAttribute("src"));
+        var changed = false;
+        for (var f = 0; f < FIELDS.length; f++) {
+          var name = FIELDS[f];
+          if (name === "gclid") continue;
+          if (attr[name] && !u.searchParams.get(name)) { u.searchParams.set(name, attr[name]); changed = true; }
+        }
+        if (changed) frames[j].setAttribute("src", u.toString());
+      } catch (e) {}
+    }
+  }
+
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { fillForm(); tagCalendly(); });
-  } else { fillForm(); tagCalendly(); }
+    document.addEventListener("DOMContentLoaded", function () { fillForm(); tagCalendly(); tagBookingFrames(); });
+  } else { fillForm(); tagCalendly(); tagBookingFrames(); }
 })();

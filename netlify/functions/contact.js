@@ -94,6 +94,11 @@ exports.handler = async (event) => {
     if (topic)          forwarded.set("topic", topic);
     forwarded.set("message", message);
     forwarded.set("came_from", cameFrom);
+    // Structured first touch, kept as separate fields so the CRM record carries
+    // source, landing page, referrer, UTMs and click id. Blank means unknown.
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer", "ga_client_id"]) {
+        if (val(k)) forwarded.set(k, val(k).slice(0, 300));
+    }
 
     try {
         const clientIp = event.headers["x-nf-client-connection-ip"]
@@ -127,6 +132,9 @@ exports.handler = async (event) => {
             body: "Could not reach the form endpoint.",
         };
     }
+
+    // CRM delivery happens once, in submission-created.js (card lgk0VSQh), for
+    // both lead forms, with retry, receipt, dedupe and a failure alert.
 
     // Success. Redirect the visitor to a thank-you view. Matches the
     // conventional Netlify Forms success behavior.
