@@ -32,7 +32,25 @@ async function handle(event, deps) {
 
     const r = await deliver(out, { fetch: dx.fetch, sleep: dx.sleep });
     if (r.ok) console.log("booking-source: CRM receipt " + r.receipt + " contact " + out.contact_id + (r.deduped ? " (duplicate)" : "") + " after " + r.attempts + " attempt(s)");
-    else console.error("booking-source: CRM delivery FAILED for contact " + out.contact_id + " after " + r.attempts + " attempt(s): " + r.error);
+    else if (!r.skipped) {
+        console.error("booking-source: CRM delivery FAILED for contact " + out.contact_id + " after " + r.attempts + " attempt(s): " + r.error);
+        // Visible failure, independent of the booking itself (GHL already booked it and sent its own confirmation).
+        const key = process.env.RESEND_API_KEY;
+        if (key) {
+            try {
+                await (dx.fetch || fetch)("https://api.resend.com/emails", {
+                    method: "POST",
+                    headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        from: process.env.LEAD_EMAIL_FROM || "Launch Forte Leads <onboarding@resend.dev>",
+                        to: [process.env.LEAD_EMAIL_TO || "seth@launchforte.com"],
+                        subject: "[Booking source not in CRM] contact " + out.contact_id,
+                        text: "A website booking was made but its first touch did not reach GoHighLevel.\n\nContact: " + out.contact_id + "\nCalendar: " + out.calendar + "\nBooking reference: " + out.booking_ref + "\nSource: " + (out.utm_source || "UNKNOWN") + " / " + (out.utm_medium || "UNKNOWN") + "\nError: " + r.error + "\nAttempts: " + r.attempts + "\n\nThe appointment itself is unaffected. Card lgk0VSQh.",
+                    }),
+                });
+            } catch (e) { console.error("booking-source: failure alert could not be sent", e && e.message); }
+        }
+    }
     return { statusCode: 204, headers: { "X-LF-Receipt": r.receipt || "", "X-LF-Delivered": r.ok ? "1" : "0" }, body: "" };
 }
 

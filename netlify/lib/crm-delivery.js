@@ -19,6 +19,10 @@
 
 const DEFAULT_URL = "https://launchforte.app.n8n.cloud/webhook/lfsrc-H26VQjCGyE4NWK5vDUUJtonV";
 const ATTEMPTS = 3;
+// Netlify synchronous functions stop at 10 seconds. Every request and wait fits inside this budget,
+// leaving time for the failure alert (card lgk0VSQh).
+const BUDGET_MS = 8500;
+const REQUEST_TIMEOUT_MS = 4500;
 
 const CONTACT_ID = /^[A-Za-z0-9]{10,40}$/;
 
@@ -38,7 +42,10 @@ function receiptProblem(payload, body) {
     if (!prefix || (payload.kind === "form" ? key !== prefix : key.indexOf(prefix) !== 0)) return "receipt key does not match this submission";
     if (payload.kind === "booking") {
         if (String(body.contact_id) !== String(payload.contact_id)) return "receipt contact does not match the booking contact";
-        if (!String(body.appointment_id || "").trim()) return "booking receipt has no verified appointment";
+        const appt = String(body.appointment_id || "").trim();
+        if (!/^[A-Za-z0-9_-]{6,60}$/.test(appt)) return "booking receipt has no verified appointment";
+        // The key names exactly this contact and this verified appointment, nothing else.
+        if (key !== prefix + appt) return "receipt key does not name the verified appointment";
     }
     return "";
 }
@@ -50,15 +57,24 @@ async function deliver(payload, opts) {
     const doFetch = o.fetch || fetch;
     const wait = o.sleep || sleep;
     const url = o.url || process.env.LEAD_SOURCE_WEBHOOK_URL || DEFAULT_URL;
+    const now = o.now || Date.now;
+    const budget = o.budgetMs || BUDGET_MS;
+    const started = now();
+    const left = () => budget - (now() - started);
     if (process.env.LEAD_SOURCE_DISABLED === "1" && !o.url) return { ok: false, skipped: true, attempts: 0, error: "disabled" };
 
     let last = { ok: false, attempts: 0, error: "not attempted" };
     for (let i = 1; i <= ATTEMPTS; i++) {
+        const timeout = Math.min(o.requestTimeoutMs || REQUEST_TIMEOUT_MS, left());
+        if (timeout < 500) { last = Object.assign({}, last, { error: "time budget spent: " + last.error }); break; }
+        const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(() => ctrl.abort(), timeout) : null;
         try {
             const resp = await doFetch(url, {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", "X-LF-Attempt": String(i), "X-LF-Timeout-Ms": String(timeout) },
                 body: JSON.stringify(payload),
+                signal: ctrl ? ctrl.signal : undefined,
             });
             let body = {};
             try { body = await resp.json(); } catch (e) {}
@@ -72,10 +88,16 @@ async function deliver(payload, opts) {
             }
             if (resp.status === 400 || (body && body.retry === false)) return last; // refused, never retried
         } catch (err) {
-            last = { ok: false, attempts: i, error: (err && err.message) || "network error" };
+            last = { ok: false, attempts: i, error: (err && err.name === "AbortError") ? "request timed out after " + timeout + "ms" : ((err && err.message) || "network error") };
+        } finally {
+            if (timer) clearTimeout(timer);
         }
         // Bookings wait longer: GHL can take a few seconds to show a new appointment (delayed identifiers).
-        if (i < ATTEMPTS) await wait((payload.kind === "booking" ? 1500 : 500) * Math.pow(3, i - 1)); // forms 0.5s, 1.5s; bookings 1.5s, 4.5s
+        if (i < ATTEMPTS) {
+            const pause = payload.kind === "booking" ? 1000 * Math.pow(2.5, i - 1) : 500 * Math.pow(3, i - 1); // forms 0.5s, 1.5s; bookings 1s, 2.5s
+            if (left() - pause < 1500) { last = Object.assign({}, last, { error: "time budget spent: " + last.error }); break; }
+            await wait(pause);
+        }
     }
     return last;
 }
@@ -94,4 +116,4 @@ function formPayload(form, data, submissionId) {
     };
 }
 
-module.exports = { deliver, formPayload, receiptProblem, DEFAULT_URL };
+module.exports = { deliver, formPayload, receiptProblem, DEFAULT_URL, BUDGET_MS };

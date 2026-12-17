@@ -195,7 +195,7 @@ process.env.RESEND_API_KEY = "re_test_fixture";
         const n = fakeNet([{ status: 502, body: { ok: false, retry: true, error: "appointment not visible yet" } }, OK(null, false, "ApptFixture0000002")]);
         const waits = [];
         const r = await deliver({ kind: "booking", contact_id: "FixtureBook000002", booking_ref: "fp-2" }, { fetch: n.f, sleep: async (ms) => waits.push(ms), url: "https://example.invalid/x" });
-        assert.strictEqual(r.ok, true); assert.strictEqual(r.appointment_id, "ApptFixture0000002"); assert.deepStrictEqual(waits, [1500]);
+        assert.strictEqual(r.ok, true); assert.strictEqual(r.appointment_id, "ApptFixture0000002"); assert.deepStrictEqual(waits, [1000]);
     });
     await rec("attribution: organic then paid keeps organic first and paid as the assisting touch", async () => {
         const st = { lf_attr_v1: JSON.stringify({ at: Date.now() - 3 * DAY, landing: "/crm-integration-dallas-fort-worth", referrer: "https://www.google.com/", utm_source: "www.google.com", utm_medium: "referral" }) };
@@ -242,6 +242,65 @@ process.env.RESEND_API_KEY = "re_test_fixture";
         await sub.handle(netlifyEvent("contact", Object.assign({}, CONTACT, { last_touch: "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations" }), "sub-0110"), { fetch: n.f, sleep: noSleep });
         assert.deepStrictEqual([n.calls.crm[0].utm_source, n.calls.crm[0].last_touch], ["google", "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations"]);
         assert.ok(!/last_touch|Last touch/.test(n.calls.resend[0].text), "the lead email stays readable");
+    });
+
+    // ---- Release preparation (Seth release decision cdb597d0, Dec 17 2026): exact appointment key, /contact last touch, bounded time.
+    await rec("/contact validator passes the assisting touch through to Netlify (contact.js no longer drops last_touch)", async () => {
+        const contactFn = require("../netlify/functions/contact.js");
+        const sent = []; const saved = global.fetch;
+        global.fetch = async (url, init) => { sent.push(String(init.body)); return { ok: true, status: 200 }; };
+        try {
+            const body = new URLSearchParams(Object.assign({}, CONTACT, { last_touch: "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations" })).toString();
+            const r = await contactFn.handler({ httpMethod: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body });
+            assert.strictEqual(r.statusCode, 303);
+        } finally { global.fetch = saved; }
+        const fwd = Object.fromEntries(new URLSearchParams(sent[0]));
+        assert.strictEqual(fwd.last_touch, "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations");
+        assert.deepStrictEqual([fwd.utm_source, fwd.ga_client_id, fwd["form-name"]], ["google", "111.222", "contact"]);
+        // Netlify then calls submission-created with the same fields: the receiver payload keeps both touches apart.
+        const n = fakeNet([OK("FixtureCt0000120")]);
+        await sub.handle(netlifyEvent("contact", fwd, "sub-0120"), { fetch: n.f, sleep: noSleep });
+        assert.deepStrictEqual([n.calls.crm[0].utm_source, n.calls.crm[0].utm_medium, n.calls.crm[0].last_touch.split("|")[1]], ["google", "organic", "cpc"]);
+    });
+    await rec("booking receipt naming a different appointment than it verified is refused, then a correct one is accepted", async () => {
+        const wrong = (p) => ({ status: 200, body: { ok: true, receipt: "exec-w", contact_id: p.contact_id, key: "lead-src|booking|" + p.contact_id + "|ApptOther00000009", appointment_id: "ApptFixture0000003" } });
+        const n = fakeNet([wrong, OK(null, false, "ApptFixture0000003")]);
+        const r = await deliver({ kind: "booking", contact_id: "FixtureBook000003", booking_ref: "fp-3" }, { fetch: n.f, sleep: noSleep, url: "https://example.invalid/x" });
+        assert.strictEqual(r.ok, true); assert.strictEqual(r.attempts, 2); assert.strictEqual(r.key, "lead-src|booking|FixtureBook000003|ApptFixture0000003");
+    });
+    await rec("ambiguous or stale appointment refused by the receiver (400) is never retried and raises the booking alert", async () => {
+        const n = fakeNet([{ status: 400, body: { ok: false, retry: false, receipt: "exec-amb", error: "ambiguous: 2 unattributed new appointments on this calendar" } }]);
+        const ev = { httpMethod: "POST", headers: { origin: "https://launchforte.com" }, body: JSON.stringify({ contact_id: "FixtureBook000004", booking_ref: "fp-4", calendar: "cal-1", utm_source: "google", utm_medium: "organic" }) };
+        const r = await booking.handle(ev, { fetch: n.f, sleep: noSleep });
+        assert.strictEqual(r.statusCode, 204); assert.strictEqual(r.headers["X-LF-Delivered"], "0");
+        assert.strictEqual(n.calls.crm.length, 1, "refusal is not retried");
+        assert.strictEqual(n.calls.resend.length, 1); assert.ok(/^\[Booking source not in CRM\]/.test(n.calls.resend[0].subject)); assert.ok(/ambiguous/.test(n.calls.resend[0].text));
+    });
+    await rec("a hanging receiver is cut off by the per request timeout and the total budget", async () => {
+        const hang = (url, init) => new Promise((res, rej) => { init.signal.addEventListener("abort", () => { const e = new Error("aborted"); e.name = "AbortError"; rej(e); }); });
+        const t0 = Date.now();
+        const r = await deliver({ kind: "form", submission_id: "sub-0130", email: "a@example.com" }, { fetch: hang, sleep: (ms) => new Promise((x) => setTimeout(x, ms / 50)), url: "https://example.invalid/x", requestTimeoutMs: 120, budgetMs: 600 });
+        const took = Date.now() - t0;
+        assert.strictEqual(r.ok, false); assert.ok(/timed out|time budget/.test(r.error), r.error); assert.ok(took < 900, "took " + took + "ms");
+    });
+    await rec("worst case with real limits stays inside the Netlify 10 second window (simulated clock)", async () => {
+        for (const kind of ["form", "booking"]) {
+            let clock = 0; const now = () => clock;
+            const slow = (url, init) => new Promise((res, rej) => { clock += Number(init.headers["X-LF-Timeout-Ms"]); const e = new Error("aborted"); e.name = "AbortError"; rej(e); });
+            const r = await deliver(kind === "form" ? { kind, submission_id: "sub-0140", email: "a@example.com" } : { kind, contact_id: "FixtureBook000005", booking_ref: "fp-5" }, { fetch: slow, sleep: async (ms) => { clock += ms; }, now, url: "https://example.invalid/x" });
+            assert.strictEqual(r.ok, false); assert.ok(clock <= 8500, kind + " used " + clock + "ms");
+        }
+    });
+    await rec("embedded Discovery: contact id arriving after the 8 second wait still sends one CRM beacon, GA4 event not doubled", async () => {
+        const st = { lf_attr_v1: JSON.stringify({ at: Date.now(), landing: "/", referrer: "", utm_source: "google", utm_medium: "organic" }) };
+        const sb = sandbox({ store: st, cookie: "_ga=GA1.1.7.8" });
+        sb.fire(["msgsndr-booking-complete", { fingerprint: "fp-L", calendarId: "cal-2" }]);
+        assert.strictEqual(sb.timers.length, 1); sb.timers[0]();                       // 8 seconds pass with no contact id
+        assert.strictEqual(sb.beacons.length, 0); assert.strictEqual(sb.dl.filter((e) => e.event === "ghl_booking_complete").length, 1);
+        assert.strictEqual(sb.dl.find((e) => e.event === "ghl_booking_complete").contact_id, "UNKNOWN");
+        sb.fire(["set-sticky-contacts", "_ud", JSON.stringify({ id: "FixtureLate000001" })]); // late contact id
+        assert.strictEqual(sb.beacons.length, 1); assert.deepStrictEqual([sb.beacons[0].contact_id, sb.beacons[0].booking_ref, sb.beacons[0].calendar], ["FixtureLate000001", "fp-L", "cal-2"]);
+        assert.strictEqual(sb.dl.filter((e) => e.event === "ghl_booking_complete").length, 1, "GA4 booking counted once");
     });
 
     const out = { card: "lgk0VSQh", run_at: new Date().toISOString(), node: process.version, passed: results.filter((r) => r.result === "PASS").length, failed: results.filter((r) => r.result === "FAIL").length, results };

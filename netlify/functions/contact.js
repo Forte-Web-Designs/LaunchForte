@@ -96,7 +96,7 @@ exports.handler = async (event) => {
     forwarded.set("came_from", cameFrom);
     // Structured first touch, kept as separate fields so the CRM record carries
     // source, landing page, referrer, UTMs and click id. Blank means unknown.
-    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer", "ga_client_id"]) {
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer", "ga_client_id", "last_touch"]) {
         if (val(k)) forwarded.set(k, val(k).slice(0, 300));
     }
 

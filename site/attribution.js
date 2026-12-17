@@ -176,17 +176,19 @@
     var cal = String((d[1] && d[1].calendarId) || "launchforte-call");
     // Card lgk0VSQh: one event per booking (contact plus booking reference), so a second appointment
     // for the same contact is still reported. A booking that arrives before the contact id waits for it.
-    if (!ghlContactId) { pendingBooking = { ref: bookingRef, cal: cal }; setTimeout(function () { if (pendingBooking) { var p = pendingBooking; pendingBooking = null; reportBooking(p.ref, p.cal); } }, 8000); return; }
+    // If the contact id never comes within 8 seconds, GA4 still gets the booking (contact UNKNOWN) and the
+    // booking stays pending, so a contact id that arrives later still sends the CRM beacon once.
+    if (!ghlContactId) { pendingBooking = { ref: bookingRef, cal: cal }; setTimeout(function () { if (pendingBooking && !ghlContactId) pushBookingEvent(pendingBooking.ref); }, 8000); return; }
     reportBooking(bookingRef, cal);
   });
   var pendingBooking = null;
+  function once(key) {
+    try { if (window.sessionStorage.getItem(key)) return false; window.sessionStorage.setItem(key, "1"); } catch (x) {}
+    return true;
+  }
   function reportBooking(bookingRef, cal) {
-    try {
-      var sentKey = "lf_ghl_booked_" + (ghlContactId || "nocontact") + "_" + (bookingRef || "noref");
-      if (window.sessionStorage.getItem(sentKey)) return; // the widget can repeat the same message
-      window.sessionStorage.setItem(sentKey, "1");
-    } catch (x) {}
-    if (ghlContactId) {
+    // The CRM beacon is sent once per contact plus booking; the GA4 event once per booking (the widget can repeat messages).
+    if (ghlContactId && once("lf_ghl_beacon_" + ghlContactId + "_" + (bookingRef || "noref"))) {
       try {
         var beacon = JSON.stringify({
           kind: "booking", contact_id: ghlContactId,
@@ -202,6 +204,10 @@
         }
       } catch (x) {}
     }
+    pushBookingEvent(bookingRef);
+  }
+  function pushBookingEvent(bookingRef) {
+    if (!once("lf_ghl_booked_" + (bookingRef || "noref") + (bookingRef ? "" : "_" + (ghlContactId || "nocontact")))) return;
     window.dataLayer = window.dataLayer || [];
     window.dataLayer.push({
       event: "ghl_booking_complete",
