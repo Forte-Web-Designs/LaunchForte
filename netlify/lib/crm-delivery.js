@@ -22,7 +22,7 @@ const ATTEMPTS = 3;
 // Netlify synchronous functions stop at 10 seconds. Every request and wait fits inside this budget,
 // leaving time for the failure alert (card lgk0VSQh).
 const BUDGET_MS = 8500;
-const REQUEST_TIMEOUT_MS = 4500;
+const REQUEST_TIMEOUT_MS = 6000; // live receipt timing Dec 17: 0.9s to 4.9s (first call after publish)
 
 const CONTACT_ID = /^[A-Za-z0-9]{10,40}$/;
 

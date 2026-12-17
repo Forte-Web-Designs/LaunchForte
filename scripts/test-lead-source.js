@@ -285,10 +285,10 @@ process.env.RESEND_API_KEY = "re_test_fixture";
     });
     await rec("worst case with real limits stays inside the Netlify 10 second window (simulated clock)", async () => {
         for (const kind of ["form", "booking"]) {
-            let clock = 0; const now = () => clock;
-            const slow = (url, init) => new Promise((res, rej) => { clock += Number(init.headers["X-LF-Timeout-Ms"]); const e = new Error("aborted"); e.name = "AbortError"; rej(e); });
+            let clock = 0; const now = () => clock; const timeouts = [];
+            const slow = (url, init) => new Promise((res, rej) => { clock += Number(init.headers["X-LF-Timeout-Ms"]); timeouts.push(Number(init.headers["X-LF-Timeout-Ms"])); const e = new Error("aborted"); e.name = "AbortError"; rej(e); });
             const r = await deliver(kind === "form" ? { kind, submission_id: "sub-0140", email: "a@example.com" } : { kind, contact_id: "FixtureBook000005", booking_ref: "fp-5" }, { fetch: slow, sleep: async (ms) => { clock += ms; }, now, url: "https://example.invalid/x" });
-            assert.strictEqual(r.ok, false); assert.ok(clock <= 8500, kind + " used " + clock + "ms");
+            assert.strictEqual(r.ok, false); assert.ok(clock <= 8500, kind + " used " + clock + "ms"); assert.strictEqual(timeouts[0], 6000, "first attempt gets the full 6s");
         }
     });
     await rec("embedded Discovery: contact id arriving after the 8 second wait still sends one CRM beacon, GA4 event not doubled", async () => {
