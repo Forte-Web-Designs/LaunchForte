@@ -21,8 +21,10 @@ function fakeNet(crmSeq, resendStatus) {
     const f = async (url, init) => {
         if (String(url).includes("api.resend.com")) { calls.resend.push(JSON.parse(init.body)); return resp(resendStatus || 200, { id: "re_1" }); }
         calls.crm.push(JSON.parse(init.body));
-        const step = crmSeq[Math.min(i++, crmSeq.length - 1)];
+        let step = crmSeq[Math.min(i++, crmSeq.length - 1)];
         if (step === "throw") throw new Error("ECONNRESET");
+        if (step === "timeout") throw new Error("The operation was aborted due to timeout");
+        if (typeof step === "function") step = step(JSON.parse(init.body));
         return resp(step.status, step.body);
     };
     return { f, calls };
@@ -33,13 +35,15 @@ function netlifyEvent(form, data, id) { return { body: JSON.stringify({ payload:
 const CONTACT = { name: "Dana Fixture", email: "dana.fixture@example.com", company: "Fixture Accounting", topic: "CRM and accounting integration", message: "We need QuickBooks and HubSpot to talk.", came_from: "google (organic) · first page /accounting-system-integrations", utm_source: "google", utm_medium: "organic", landing: "/accounting-system-integrations", referrer: "https://www.google.com/", ga_client_id: "111.222" };
 const QUICK = { name: "Lee Fixture", email: "lee.fixture@example.com", message: "Need a quote for n8n work.", came_from: "chatgpt.com · first page /n8n-automation-consultant", utm_source: "chatgpt.com", utm_medium: "referral", landing: "/n8n-automation-consultant", referrer: "https://chatgpt.com/", ga_client_id: "333.444" };
 const TEST = { name: "FORTRESS TEST lgk0VSQh", email: "seth+fortresstest@launchforte.com", message: "controlled fixture, not a lead", utm_source: "fortress_test", utm_medium: "qa", utm_campaign: "lgk0VSQh" };
-const OK = (cid, dup) => ({ status: 200, body: { ok: true, deduped: !!dup, receipt: "exec-1", contact_id: cid } });
+// A verifiable receipt: execution id, the CRM contact id and the key tied to this submission or booking.
+const keyFor = (p, appt) => p.kind === "form" ? "lead-src|form|" + p.submission_id : "lead-src|booking|" + p.contact_id + "|" + appt;
+const OK = (cid, dup, appt) => (p) => ({ status: 200, body: { ok: true, deduped: !!dup, receipt: "exec-" + (p.submission_id || p.booking_ref || "1"), contact_id: p.kind === "booking" ? p.contact_id : cid, key: keyFor(p, appt || "ApptFixture0000001"), appointment_id: p.kind === "booking" ? (appt || "ApptFixture0000001") : undefined } });
 
 process.env.RESEND_API_KEY = "re_test_fixture";
 
 (async () => {
     await rec("contact form: CRM gets structured first touch, email independent", async () => {
-        const n = fakeNet([OK("C1")]);
+        const n = fakeNet([OK("FixtureCt0000001")]);
         const r = await sub.handle(netlifyEvent("contact", CONTACT, "sub-0001"), { fetch: n.f, sleep: noSleep });
         const out = JSON.parse(r.body);
         assert.strictEqual(out.email, "sent"); assert.strictEqual(out.crm.ok, true);
@@ -48,14 +52,14 @@ process.env.RESEND_API_KEY = "re_test_fixture";
         assert.strictEqual(n.calls.resend.length, 1);
     });
     await rec("homepage quick-contact: same path, page /", async () => {
-        const n = fakeNet([OK("C2")]);
+        const n = fakeNet([OK("FixtureCt0000002")]);
         const r = await sub.handle(netlifyEvent("quick-contact", QUICK, "sub-0002"), { fetch: n.f, sleep: noSleep });
         assert.strictEqual(JSON.parse(r.body).crm.ok, true);
         assert.deepStrictEqual([n.calls.crm[0].form, n.calls.crm[0].page, n.calls.crm[0].utm_source, n.calls.crm[0].referrer], ["quick-contact", "/", "chatgpt.com", "https://chatgpt.com/"]);
     });
     await rec("retry: two 502s then delivered on attempt 3", async () => {
         const fail = { status: 502, body: { ok: false, retry: true, error: "CRM write failed" } };
-        const n = fakeNet([fail, "throw", OK("C3")]);
+        const n = fakeNet([fail, "throw", OK("FixtureCt0000003")]);
         const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0003"), { fetch: n.f, sleep: noSleep })).body);
         assert.strictEqual(r.crm.ok, true); assert.strictEqual(r.crm.attempts, 3); assert.strictEqual(n.calls.crm.length, 3);
         assert.strictEqual(n.calls.resend.length, 1, "no failure alert when the retry succeeds");
@@ -75,17 +79,17 @@ process.env.RESEND_API_KEY = "re_test_fixture";
         assert.strictEqual(r.ok, false); assert.strictEqual(r.attempts, 1);
     });
     await rec("email outage does not block CRM delivery", async () => {
-        const n = fakeNet([OK("C6")], 500);
+        const n = fakeNet([OK("FixtureCt0000006")], 500);
         const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0006"), { fetch: n.f, sleep: noSleep })).body);
         assert.strictEqual(r.email, "failed"); assert.strictEqual(r.crm.ok, true);
     });
     await rec("duplicate delivery returns deduped receipt", async () => {
-        const n = fakeNet([OK("C1", true)]);
+        const n = fakeNet([OK("FixtureCt0000001", true)]);
         const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0001"), { fetch: n.f, sleep: noSleep })).body);
         assert.strictEqual(r.crm.ok, true); assert.strictEqual(r.crm.deduped, true);
     });
     await rec("test traffic is passed with its markers so the receiver tags lf-test", async () => {
-        const n = fakeNet([OK("C8")]);
+        const n = fakeNet([OK("FixtureCt0000008")]);
         await sub.handle(netlifyEvent("quick-contact", TEST, "sub-0008"), { fetch: n.f, sleep: noSleep });
         assert.strictEqual(n.calls.crm[0].utm_source, "fortress_test"); assert.ok(/\+fortresstest@/.test(n.calls.crm[0].email));
     });
@@ -131,6 +135,113 @@ process.env.RESEND_API_KEY = "re_test_fixture";
         assert.strictEqual(beacons[0].u, "/.netlify/functions/booking-source");
         assert.deepStrictEqual([b.contact_id, b.utm_source, b.utm_medium, b.gclid, b.landing, b.ga_client_id], ["FixtureBook000001", "google", "cpc", "Cj0Kfixture", "/accounting-system-integrations", "555666.777888"]);
         assert.strictEqual(win.dataLayer.filter((e) => e.event === "ghl_booking_complete").length, 1);
+    });
+
+    // ---- Staged fixes after checkpoint 2 (Architect continuation cee0ab11): verified receipts, assisted touch, hosted and embedded bookings.
+    function sandbox(opts) {
+        const src = fs.readFileSync(path.join(__dirname, "../site/attribution.js"), "utf8");
+        const listeners = {}; const beacons = []; const dl = []; const timers = [];
+        const store = Object.assign({}, opts.store || {}); const ss = {};
+        const links = (opts.links || []).map((href) => { const l = { href, _h: {}, addEventListener: (t, fn) => { l._h[t] = fn; } }; return l; });
+        const inputs = {};
+        const form = { querySelector: (sel) => { const m = /name="([^"]+)"/.exec(sel); const n = m && m[1]; if (!opts.form || !n) return null; return inputs[n] = inputs[n] || { value: "" }; } };
+        const win = {
+            location: { search: opts.search || "", pathname: opts.path || "/", host: "launchforte.com", hostname: "launchforte.com" },
+            localStorage: { getItem: (k) => store[k] || null, setItem: (k, v) => { store[k] = v; } },
+            sessionStorage: { getItem: (k) => ss[k] || null, setItem: (k, v) => { ss[k] = v; } },
+            addEventListener: (t, fn) => { (listeners[t] = listeners[t] || []).push(fn); }, dataLayer: dl,
+        };
+        const doc = { referrer: opts.referrer || "", readyState: "complete", cookie: opts.cookie || "", addEventListener: () => {},
+            querySelectorAll: (q) => /^a\[/.test(q) ? links : (/#contact-form/.test(q) && opts.form ? [form] : []) };
+        const ctx = { window: win, document: doc, navigator: { sendBeacon: (u, blob) => { beacons.push(JSON.parse(blob.text)); return true; } }, Blob: function (parts) { this.text = parts.join(""); }, URL, URLSearchParams, JSON, Date, String, Math, setTimeout: (fn) => timers.push(fn), fetch: () => Promise.resolve() };
+        vm.runInNewContext(src, ctx);
+        return { store, beacons, dl, links, inputs, timers, fire: (data) => listeners.message.forEach((fn) => fn({ origin: "https://api.leadconnectorhq.com", data })), win };
+    }
+    const DAY = 864e5;
+    await rec("receipt: a 200 with a blank receipt or no contact id is not a delivery, retried then visible", async () => {
+        const blank = { status: 200, body: { ok: true, receipt: "", contact_id: "" } };
+        const n = fakeNet([blank, blank, blank]);
+        const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0101"), { fetch: n.f, sleep: noSleep })).body);
+        assert.strictEqual(r.crm.ok, false); assert.strictEqual(r.crm.attempts, 3); assert.ok(/unverified receipt/.test(r.crm.error));
+        assert.strictEqual(n.calls.resend.filter((m) => /^\[Lead not in CRM\]/.test(m.subject)).length, 1); assert.strictEqual(r.email, "sent");
+    });
+    await rec("receipt: a receipt for another submission is refused", async () => {
+        const wrong = { status: 200, body: { ok: true, receipt: "exec-9", contact_id: "FixtureCt0000009", key: "lead-src|form|sub-9999" } };
+        const n = fakeNet([wrong, OK("FixtureCt0000102")]);
+        const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0102"), { fetch: n.f, sleep: noSleep })).body);
+        assert.strictEqual(r.crm.ok, true); assert.strictEqual(r.crm.attempts, 2); assert.strictEqual(r.crm.receipt, "exec-sub-0102");
+    });
+    await rec("timeout then delivered; duplicate retry returns the same verified key", async () => {
+        const n = fakeNet(["timeout", OK("FixtureCt0000103")]);
+        const r = JSON.parse((await sub.handle(netlifyEvent("quick-contact", QUICK, "sub-0103"), { fetch: n.f, sleep: noSleep })).body);
+        assert.strictEqual(r.crm.ok, true); assert.strictEqual(r.crm.attempts, 2);
+        const d = fakeNet([OK("FixtureCt0000103", true)]);
+        const r2 = JSON.parse((await sub.handle(netlifyEvent("quick-contact", QUICK, "sub-0103"), { fetch: d.f, sleep: noSleep })).body);
+        assert.strictEqual(r2.crm.deduped, true); assert.strictEqual(r2.crm.ok, true);
+    });
+    await rec("timeout on every attempt: visible failure, lead email independent", async () => {
+        const n = fakeNet(["timeout", "timeout", "timeout"]);
+        const r = JSON.parse((await sub.handle(netlifyEvent("contact", CONTACT, "sub-0104"), { fetch: n.f, sleep: noSleep })).body);
+        assert.strictEqual(r.crm.ok, false); assert.strictEqual(r.email, "sent");
+        assert.strictEqual(n.calls.resend.filter((m) => /^\[Lead not in CRM\]/.test(m.subject)).length, 1);
+    });
+    await rec("booking receipt without a verified appointment is not a delivery", async () => {
+        const noAppt = (p) => ({ status: 200, body: { ok: true, receipt: "exec-b", contact_id: p.contact_id, key: "lead-src|booking|" + p.contact_id + "|unref" } });
+        const n = fakeNet([noAppt, noAppt, noAppt]);
+        const r = await deliver({ kind: "booking", contact_id: "FixtureBook000001", booking_ref: "fp-1" }, { fetch: n.f, sleep: noSleep, url: "https://example.invalid/x" });
+        assert.strictEqual(r.ok, false); assert.ok(/no verified appointment/.test(r.error));
+    });
+    await rec("booking delayed appointment: first attempt 502 (not visible yet), then verified", async () => {
+        const n = fakeNet([{ status: 502, body: { ok: false, retry: true, error: "appointment not visible yet" } }, OK(null, false, "ApptFixture0000002")]);
+        const waits = [];
+        const r = await deliver({ kind: "booking", contact_id: "FixtureBook000002", booking_ref: "fp-2" }, { fetch: n.f, sleep: async (ms) => waits.push(ms), url: "https://example.invalid/x" });
+        assert.strictEqual(r.ok, true); assert.strictEqual(r.appointment_id, "ApptFixture0000002"); assert.deepStrictEqual(waits, [1500]);
+    });
+    await rec("attribution: organic then paid keeps organic first and paid as the assisting touch", async () => {
+        const st = { lf_attr_v1: JSON.stringify({ at: Date.now() - 3 * DAY, landing: "/crm-integration-dallas-fort-worth", referrer: "https://www.google.com/", utm_source: "www.google.com", utm_medium: "referral" }) };
+        const sb = sandbox({ store: st, search: "?utm_source=google&utm_medium=cpc&utm_campaign=LF%20Accounting%20Integrations%20Search&gclid=Cj0Kfix", path: "/accounting-system-integrations", form: true });
+        const first = JSON.parse(sb.store.lf_attr_v1), last = JSON.parse(sb.store.lf_attr_last_v1);
+        assert.strictEqual(first.utm_source, "www.google.com"); assert.strictEqual(first.landing, "/crm-integration-dallas-fort-worth");
+        assert.deepStrictEqual([last.utm_source, last.utm_medium, last.gclid], ["google", "cpc", "Cj0Kfix"]);
+        assert.strictEqual(sb.inputs.utm_source.value, "www.google.com"); assert.strictEqual(sb.inputs.last_touch.value, "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations");
+    });
+    await rec("attribution: paid then organic keeps paid first and organic as the assisting touch", async () => {
+        const st = { lf_attr_v1: JSON.stringify({ at: Date.now() - 2 * DAY, landing: "/accounting-system-integrations", referrer: "", utm_source: "google", utm_medium: "cpc", gclid: "Cj0Kfix" }) };
+        const sb = sandbox({ store: st, referrer: "https://www.google.com/", path: "/", form: true });
+        assert.strictEqual(JSON.parse(sb.store.lf_attr_v1).gclid, "Cj0Kfix");
+        assert.strictEqual(sb.inputs.utm_medium.value, "cpc"); assert.strictEqual(sb.inputs.gclid.value, "Cj0Kfix");
+        assert.strictEqual(sb.inputs.last_touch.value, "www.google.com|referral|||/");
+    });
+    await rec("attribution: unknown stays blank (no first touch data, no assisting touch)", async () => {
+        const sb = sandbox({ path: "/contact", form: true });
+        assert.strictEqual(sb.inputs.utm_source.value, ""); assert.strictEqual(sb.inputs.last_touch.value, ""); assert.strictEqual(sb.inputs.ga_client_id.value, "");
+        assert.strictEqual(sb.store.lf_attr_last_v1, undefined);
+    });
+    await rec("hosted Audit link carries utm, gclid, audit-hosted label and the GA client id at click", async () => {
+        const st = { lf_attr_v1: JSON.stringify({ at: Date.now(), landing: "/accounting-system-integrations", utm_source: "google", utm_medium: "cpc", utm_campaign: "LF Accounting Integrations Search", gclid: "Cj0Kfix" }) };
+        const sb = sandbox({ store: st, path: "/technology-partner", cookie: "_ga=GA1.1.900100.200300", links: ["https://api.leadconnectorhq.com/widget/bookings/launchforte-call"] });
+        const l = sb.links[0];
+        l._h.click({ currentTarget: l });
+        const u = new URL(l.href);
+        assert.deepStrictEqual([u.searchParams.get("utm_source"), u.searchParams.get("utm_medium"), u.searchParams.get("gclid"), u.searchParams.get("utm_content"), u.searchParams.get("lf_gcid")], ["google", "cpc", "Cj0Kfix", "audit-hosted /technology-partner", "900100.200300"]);
+    });
+    await rec("embedded Discovery: delayed contact id, two appointments for one contact, repeated message deduped", async () => {
+        const st = { lf_attr_v1: JSON.stringify({ at: Date.now(), landing: "/", referrer: "https://www.google.com/", utm_source: "www.google.com", utm_medium: "referral" }) };
+        const sb = sandbox({ store: st, cookie: "_ga=GA1.1.1.2" });
+        sb.fire(["msgsndr-booking-complete", { fingerprint: "fp-A", calendarId: "cal-1" }]); // booking before the contact id
+        assert.strictEqual(sb.beacons.length, 0, "waits for the contact id");
+        sb.fire(["set-sticky-contacts", "_ud", JSON.stringify({ id: "FixtureExist00001" })]);
+        assert.strictEqual(sb.beacons.length, 1); assert.strictEqual(sb.beacons[0].booking_ref, "fp-A");
+        sb.fire(["msgsndr-booking-complete", { fingerprint: "fp-A", calendarId: "cal-1" }]); // widget repeats
+        sb.fire(["msgsndr-booking-complete", { fingerprint: "fp-B", calendarId: "cal-1" }]); // second appointment, same contact
+        assert.strictEqual(sb.beacons.length, 2); assert.deepStrictEqual(sb.beacons.map((b) => b.contact_id + "/" + b.booking_ref), ["FixtureExist00001/fp-A", "FixtureExist00001/fp-B"]);
+        assert.strictEqual(sb.dl.filter((e) => e.event === "ghl_booking_complete").length, 2);
+    });
+    await rec("form payload carries the assisting touch separately from the first touch", async () => {
+        const n = fakeNet([OK("FixtureCt0000110")]);
+        await sub.handle(netlifyEvent("contact", Object.assign({}, CONTACT, { last_touch: "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations" }), "sub-0110"), { fetch: n.f, sleep: noSleep });
+        assert.deepStrictEqual([n.calls.crm[0].utm_source, n.calls.crm[0].last_touch], ["google", "google|cpc|LF Accounting Integrations Search|gclid|/accounting-system-integrations"]);
+        assert.ok(!/last_touch|Last touch/.test(n.calls.resend[0].text), "the lead email stays readable");
     });
 
     const out = { card: "lgk0VSQh", run_at: new Date().toISOString(), node: process.version, passed: results.filter((r) => r.result === "PASS").length, failed: results.filter((r) => r.result === "FAIL").length, results };
