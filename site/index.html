@@ -976,6 +976,14 @@
         <textarea name="message"></textarea>
         <input type="file" name="attachments" multiple>
         <input type="hidden" name="came_from">
+        <input type="hidden" name="utm_source">
+        <input type="hidden" name="utm_medium">
+        <input type="hidden" name="utm_campaign">
+        <input type="hidden" name="utm_term">
+        <input type="hidden" name="gclid">
+        <input type="hidden" name="landing">
+        <input type="hidden" name="referrer">
+        <input type="hidden" name="ga_client_id">
         <input type="hidden" name="subject" data-remove-prefix>
         <input type="text" name="qc-bot">
     </form>
@@ -1304,6 +1312,15 @@
 
                             <!-- Filled on submit: tracking in one readable line, and the email subject. -->
                             <input type="hidden" name="came_from" value="">
+                            <!-- Structured first touch (card lgk0VSQh), filled by attribution.js; blank means unknown. -->
+                            <input type="hidden" name="utm_source" value="">
+                            <input type="hidden" name="utm_medium" value="">
+                            <input type="hidden" name="utm_campaign" value="">
+                            <input type="hidden" name="utm_term" value="">
+                            <input type="hidden" name="gclid" value="">
+                            <input type="hidden" name="landing" value="">
+                            <input type="hidden" name="referrer" value="">
+                            <input type="hidden" name="ga_client_id" value="">
                             <input type="hidden" name="subject" data-remove-prefix value="New quote request from launchforte.com">
 
                             <div class="qc-actions">

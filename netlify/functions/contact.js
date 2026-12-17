@@ -96,7 +96,7 @@ exports.handler = async (event) => {
     forwarded.set("came_from", cameFrom);
     // Structured first touch, kept as separate fields so the CRM record carries
     // source, landing page, referrer, UTMs and click id. Blank means unknown.
-    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer"]) {
+    for (const k of ["utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "referrer", "ga_client_id"]) {
         if (val(k)) forwarded.set(k, val(k).slice(0, 300));
     }
 
@@ -133,26 +133,8 @@ exports.handler = async (event) => {
         };
     }
 
-    // Optional CRM handoff. GHL_LEAD_WEBHOOK_URL is the inbound webhook of the
-    // existing Launch Forte GHL workflow (owner #506). When it is not set this
-    // does nothing, and a failure here never affects the visitor.
-    const ghlUrl = process.env.GHL_LEAD_WEBHOOK_URL;
-    if (ghlUrl) {
-        try {
-            await fetch(ghlUrl, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    name, email, phone: val("phone"), company, topic, message,
-                    form: "contact",
-                    came_from: cameFrom,
-                    utm_source: val("utm_source"), utm_medium: val("utm_medium"),
-                    utm_campaign: val("utm_campaign"), utm_term: val("utm_term"),
-                    gclid: val("gclid"), landing_page: val("landing"), referrer: val("referrer"),
-                }),
-            });
-        } catch (err) { console.error("contact: GHL handoff failed", err && err.message); }
-    }
+    // CRM delivery happens once, in submission-created.js (card lgk0VSQh), for
+    // both lead forms, with retry, receipt, dedupe and a failure alert.
 
     // Success. Redirect the visitor to a thank-you view. Matches the
     // conventional Netlify Forms success behavior.

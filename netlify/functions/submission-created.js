@@ -20,7 +20,8 @@
  */
 
 const LEAD_FORMS = { "contact": "Contact page", "quick-contact": "Homepage quote form" };
-const SKIP = new Set(["form-name", "subject", "bot-field", "qc-bot", "came_from", "ip", "user_agent", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing"]);
+const SKIP = new Set(["form-name", "subject", "bot-field", "qc-bot", "came_from", "ip", "user_agent", "referrer", "utm_source", "utm_medium", "utm_campaign", "utm_term", "gclid", "landing", "ga_client_id"]);
+const { deliver, formPayload } = require("../lib/crm-delivery");
 const ORDER = ["name", "email", "company", "phone", "topic", "message"];
 const LABELS = { name: "Name", email: "Email", company: "Company", phone: "Phone", topic: "Looking for", message: "Message", website: "Website" };
 
@@ -117,37 +118,65 @@ function buildEmail(form, data, createdAt) {
 
 exports.buildEmail = buildEmail;
 
-exports.handler = async (event) => {
+async function sendEmail(key, body, doFetch) {
+    try {
+        const resp = await doFetch("https://api.resend.com/emails", {
+            method: "POST",
+            headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+        });
+        if (!resp.ok) { console.error("submission-created: Resend returned " + resp.status + " " + (await resp.text()).slice(0, 300)); return false; }
+        return true;
+    } catch (err) {
+        console.error("submission-created: send failed", err && err.message);
+        return false;
+    }
+}
+
+// The branded email and the CRM delivery are independent: either can fail
+// without touching the other, and Netlify's own notification always arrives.
+async function handle(event, deps) {
+    const dx = deps || {};
+    const doFetch = dx.fetch || fetch;
     let payload;
     try { payload = JSON.parse(event.body || "{}").payload || {}; } catch (e) { return { statusCode: 200, body: "bad payload" }; }
     const form = payload.form_name || (payload.data && payload.data["form-name"]) || "";
     if (!LEAD_FORMS[form]) return { statusCode: 200, body: "not a lead form" };
 
+    const data = payload.data || {};
+    const submissionId = payload.id || payload.number || "";
     const key = process.env.RESEND_API_KEY;
-    if (!key) {
-        console.log("submission-created: RESEND_API_KEY not set, branded email skipped (" + form + ")");
-        return { statusCode: 200, body: "no key" };
-    }
+    const from = process.env.LEAD_EMAIL_FROM || "Launch Forte Leads <onboarding@resend.dev>";
+    const to = [process.env.LEAD_EMAIL_TO || "seth@launchforte.com"];
 
-    const mail = buildEmail(form, payload.data || {}, payload.created_at);
-    const body = {
-        from: process.env.LEAD_EMAIL_FROM || "Launch Forte Leads <onboarding@resend.dev>",
-        to: [process.env.LEAD_EMAIL_TO || "seth@launchforte.com"],
-        subject: mail.subject,
-        html: mail.html,
-        text: mail.text,
-    };
-    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.replyTo)) body.reply_to = mail.replyTo;
+    const emailTask = (async () => {
+        if (!key) { console.log("submission-created: RESEND_API_KEY not set, branded email skipped (" + form + ")"); return "no key"; }
+        const mail = buildEmail(form, data, payload.created_at);
+        const body = { from, to, subject: mail.subject, html: mail.html, text: mail.text };
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail.replyTo)) body.reply_to = mail.replyTo;
+        return (await sendEmail(key, body, doFetch)) ? "sent" : "failed";
+    })();
 
-    try {
-        const resp = await fetch("https://api.resend.com/emails", {
-            method: "POST",
-            headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-        });
-        if (!resp.ok) console.error("submission-created: Resend returned " + resp.status + " " + (await resp.text()).slice(0, 300));
-    } catch (err) {
-        console.error("submission-created: send failed", err && err.message);
-    }
-    return { statusCode: 200, body: "ok" };
-};
+    const crmTask = (async () => {
+        const r = await deliver(formPayload(form, data, submissionId), { fetch: dx.crmFetch || doFetch, sleep: dx.sleep });
+        if (r.ok) {
+            console.log("submission-created: CRM receipt " + r.receipt + " contact " + r.contact_id + (r.deduped ? " (duplicate, not rewritten)" : "") + " after " + r.attempts + " attempt(s), submission " + submissionId);
+        } else if (!r.skipped) {
+            console.error("submission-created: CRM delivery FAILED for submission " + submissionId + " after " + r.attempts + " attempt(s): " + r.error);
+            if (key) {
+                await sendEmail(key, {
+                    from, to,
+                    subject: "[Lead not in CRM] " + (String(data.name || "").trim() || "Website lead") + " (" + LEAD_FORMS[form] + ")",
+                    text: "A website lead reached Netlify but did not reach GoHighLevel.\n\nSubmission: " + submissionId + "\nForm: " + LEAD_FORMS[form] + "\nEmail: " + String(data.email || "") + "\nError: " + r.error + "\nAttempts: " + r.attempts + "\n\nThe lead email and the Netlify submission are unaffected. Card lgk0VSQh.",
+                }, doFetch);
+            }
+        }
+        return r;
+    })();
+
+    const [email, crm] = await Promise.all([emailTask, crmTask]);
+    return { statusCode: 200, body: JSON.stringify({ email, crm: { ok: crm.ok, receipt: crm.receipt || "", deduped: !!crm.deduped, attempts: crm.attempts, error: crm.ok ? "" : crm.error } }) };
+}
+
+exports.handle = handle;
+exports.handler = (event) => handle(event);
