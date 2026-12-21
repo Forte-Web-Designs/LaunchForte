@@ -2,7 +2,7 @@
 
 Stable public URLs for the demo images and the loop (sample data only). The website reads this file. Paths never change; each refresh overwrites the file at the same path and keeps a dated copy under demo/versions/.
 
-Last refreshed: Dec 21 2026 10:12 AM CT (version 20261221T161057Z)
+Last refreshed: Dec 21 2026 10:25 AM CT (version 20261221T162432Z, 8 files; the other 30 are from version 20261221T161057Z)
 
 | Asset | URL | Last refreshed |
 |---|---|---|
@@ -18,14 +18,14 @@ Last refreshed: Dec 21 2026 10:12 AM CT (version 20261221T161057Z)
 | intelligence-desktop.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/intelligence-desktop.webp | Dec 21 2026 10:12 AM CT |
 | intelligence-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/intelligence-phone.png | Dec 21 2026 10:12 AM CT |
 | intelligence-phone.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/intelligence-phone.webp | Dec 21 2026 10:12 AM CT |
-| month-desktop.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-desktop.png | Dec 21 2026 10:12 AM CT |
-| month-desktop.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-desktop.webp | Dec 21 2026 10:12 AM CT |
-| month-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-phone.png | Dec 21 2026 10:12 AM CT |
-| month-phone.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-phone.webp | Dec 21 2026 10:12 AM CT |
+| month-desktop.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-desktop.png | Dec 21 2026 10:25 AM CT |
+| month-desktop.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-desktop.webp | Dec 21 2026 10:25 AM CT |
+| month-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-phone.png | Dec 21 2026 10:25 AM CT |
+| month-phone.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/month-phone.webp | Dec 21 2026 10:25 AM CT |
 | more-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/more-phone.png | Dec 21 2026 10:12 AM CT |
 | more-phone.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/more-phone.webp | Dec 21 2026 10:12 AM CT |
-| og-technology-partner.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/og-technology-partner.png | Dec 21 2026 10:12 AM CT |
-| og-technology-partner.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/og-technology-partner.webp | Dec 21 2026 10:12 AM CT |
+| og-technology-partner.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/og-technology-partner.png | Dec 21 2026 10:25 AM CT |
+| og-technology-partner.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/og-technology-partner.webp | Dec 21 2026 10:25 AM CT |
 | requests-desktop.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/requests-desktop.png | Dec 21 2026 10:12 AM CT |
 | requests-desktop.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/requests-desktop.webp | Dec 21 2026 10:12 AM CT |
 | requests-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/requests-phone.png | Dec 21 2026 10:12 AM CT |
@@ -42,8 +42,8 @@ Last refreshed: Dec 21 2026 10:12 AM CT (version 20261221T161057Z)
 | systems-desktop.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/systems-desktop.webp | Dec 21 2026 10:12 AM CT |
 | systems-phone.png | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/systems-phone.png | Dec 21 2026 10:12 AM CT |
 | systems-phone.webp | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/systems-phone.webp | Dec 21 2026 10:12 AM CT |
-| technology-partner-loop.mp4 | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/technology-partner-loop.mp4 | Dec 21 2026 10:12 AM CT |
-| technology-partner-loop.webm | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/technology-partner-loop.webm | Dec 21 2026 10:12 AM CT |
+| technology-partner-loop.mp4 | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/technology-partner-loop.mp4 | Dec 21 2026 10:25 AM CT |
+| technology-partner-loop.webm | https://xndccqxgqobezzfuadni.supabase.co/storage/v1/object/public/product-assets/demo/technology-partner-loop.webm | Dec 21 2026 10:25 AM CT |
 
 ## Notes for the website
 
