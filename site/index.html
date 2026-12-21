@@ -504,6 +504,14 @@
         .tp-caption { margin: 0.85rem 0 0; text-align: center; font-size: var(--text-sm); color: var(--n-500); }
         #technology-partner .tp-tiles { margin-top: var(--sp-16); }
         @media (max-width: 900px) { .tp-hp-grid { grid-template-columns: 1fr; gap: 2rem; } }
+        /* Desktop: the walkthrough runs full width under the copy. At the old 454px its text was about 7px tall and unreadable on non Retina monitors. */
+        @media (min-width: 901px) {
+            .tp-hp-grid { grid-template-columns: minmax(0,1fr); gap: 2.5rem; max-width: 960px; text-align: center; }
+            .tp-hp-copy .studio-eyebrow, .tp-hp-ctas { justify-content: center; }
+            .tp-hp-line { margin-left: auto; margin-right: auto; }
+            .tp-hp-phone { right: -1.5rem; width: 20%; border-radius: 26px; padding: 6px; }
+            .tp-hp-phone img { border-radius: 20px; }
+        }
         .tp-hp-grid.no-asset { grid-template-columns: 1fr; max-width: 760px; text-align: center; }
         .tp-hp-grid.no-asset .tp-hp-line { margin-left: auto; margin-right: auto; }
         .tp-hp-grid.no-asset .tp-hp-ctas { justify-content: center; }
@@ -1172,7 +1180,7 @@
         </div>
     </section>
 
-    <!-- TECHNOLOGY PARTNER, compact two-column. Sits right after How We Work ("Three ways in")
+    <!-- TECHNOLOGY PARTNER, copy on top with the walkthrough full width below. Sits right after How We Work ("Three ways in")
          and expands its third card.
          The screenshot slot loads month-desktop from the Fortress product library (docs/product-assets.md)
          If the file is missing the slot removes itself (tp-assets.js),
