@@ -822,13 +822,13 @@
 # Reviews page retired 2026-06-08. Content absorbed into /results.
 [[redirects]]
   from = "/reviews.html"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
 [[redirects]]
   from = "/reviews"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
@@ -857,13 +857,13 @@
 # Old architecture URLs that never had 301s. Add coverage.
 [[redirects]]
   from = "/work"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
 [[redirects]]
   from = "/work.html"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
@@ -882,13 +882,13 @@
 # Video review page retired 2026-07-27. Content absorbed into /results.
 [[redirects]]
   from = "/videoreview.html"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
 [[redirects]]
   from = "/videoreview"
-  to = "/"
+  to = "/results.html"
   status = 301
   force = true
 
@@ -1090,29 +1090,3 @@
   for = "/images/*"
   [headers.values]
     Cache-Control = "public, max-age=31536000, immutable"
-
-# Results page and THE 11R SHOP case study removed. 410 Gone so search engines drop them.
-[[redirects]]
-  from = "/results"
-  to = "/404.html"
-  status = 410
-  force = true
-
-[[redirects]]
-  from = "/results.html"
-  to = "/404.html"
-  status = 410
-  force = true
-
-[[redirects]]
-  from = "/work/the-11r-shop"
-  to = "/404.html"
-  status = 410
-  force = true
-
-[[redirects]]
-  from = "/work/the-11r-shop.html"
-  to = "/404.html"
-  status = 410
-  force = true
-
