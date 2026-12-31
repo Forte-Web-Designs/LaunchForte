@@ -9,7 +9,6 @@
 - [Home](https://launchforte.com/): What Launch Forte builds, who it builds for, and The Forte Method.
 - [What We Build](https://launchforte.com/what-we-build.html): The capability catalog, lead systems, revenue infrastructure, AI agents, reporting, custom builds, and reliability.
 - [Lead Systems](https://launchforte.com/lead-systems.html): An engineered outbound system that books qualified sales calls, video outreach, capture pipeline, and the sales kit.
-- [Results](https://launchforte.com/results.html): Client outcomes and reviews.
 - [About](https://launchforte.com/about.html): Seth Forte, the founder, and the engineering and reliability background behind the builds.
 - [Free Resources](https://launchforte.com/free-resources.html): Guides and tools.
 - [Partnership](https://launchforte.com/partnership.html): The embedded growth partner engagement.
